@@ -52,7 +52,7 @@ pub fn run(args: &[String]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("--version" | "-V" | "version") => {
-            println!("gaff {}", env!("CARGO_PKG_VERSION"));
+            println!("{}", version_line());
             ExitCode::SUCCESS
         }
         Some("--help" | "-h" | "help") => {
@@ -64,6 +64,17 @@ pub fn run(args: &[String]) -> ExitCode {
             COMMANDS.join(", ")
         )),
         None => fail(&format!("usage: gaff <{}>", COMMANDS.join("|"))),
+    }
+}
+
+/// `gaff <version>`, plus the commit for a build from a checkout that
+/// is not the release tag, so a build from main between releases is
+/// not mistaken for the release.
+fn version_line() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    match env!("GAFF_BUILD_COMMIT") {
+        "" => format!("gaff {version}"),
+        commit => format!("gaff {version} ({commit})"),
     }
 }
 
@@ -706,6 +717,12 @@ fn run_init(args: &[String]) -> ExitCode {
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
+            // `gaff --help` describes every `init` form, so asking init
+            // for help prints that text and registers nothing.
+            "--help" | "-h" => {
+                println!("{USAGE}");
+                return ExitCode::SUCCESS;
+            }
             "--uninstall" => uninstall = true,
             "--command" => match it.next() {
                 Some(v) => command.clone_from(v),
@@ -2262,6 +2279,8 @@ mod tests {
             vec!["--version"],
             vec!["-V"],
             vec!["version"],
+            vec!["init", "--help"],
+            vec!["init", "-h"],
         ] {
             let code = run(&args(&case));
             assert_eq!(
