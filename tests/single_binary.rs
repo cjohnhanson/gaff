@@ -7,7 +7,8 @@
 
 #[test]
 fn no_source_file_spawns_a_named_program() {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let src = root.join("src");
     let banned = [
         "Command::new(\"git\"",
         "Command::new(\"curl\"",
@@ -21,7 +22,8 @@ fn no_source_file_spawns_a_named_program() {
         "Command::new(\"ssh\"",
         "Command::new(\"gh\"",
     ];
-    let mut offenders = Vec::new();
+    // The build script runs on every build, so it holds to the rule too.
+    let mut files = vec![root.join("build.rs")];
     let mut stack = vec![src];
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).expect("read src/") {
@@ -29,21 +31,20 @@ fn no_source_file_spawns_a_named_program() {
             if path.is_dir() {
                 stack.push(path);
             } else if path.extension().is_some_and(|e| e == "rs") {
-                let text = std::fs::read_to_string(&path).expect("read file");
-                for (n, line) in text.lines().enumerate() {
-                    if line.trim_start().starts_with("//") {
-                        continue;
-                    }
-                    for b in banned {
-                        if line.contains(b) {
-                            offenders.push(format!(
-                                "{}:{}: {}",
-                                path.display(),
-                                n + 1,
-                                line.trim()
-                            ));
-                        }
-                    }
+                files.push(path);
+            }
+        }
+    }
+    let mut offenders = Vec::new();
+    for path in files {
+        let text = std::fs::read_to_string(&path).expect("read file");
+        for (n, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with("//") {
+                continue;
+            }
+            for b in banned {
+                if line.contains(b) {
+                    offenders.push(format!("{}:{}: {}", path.display(), n + 1, line.trim()));
                 }
             }
         }

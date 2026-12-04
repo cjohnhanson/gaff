@@ -134,6 +134,9 @@ trycmd = "1.2"
 
 [build-dependencies]
 diataxis = { version = "0.1", default-features = false, features = ["build"] }
+# build.rs names the commit in `gaff --version`. It reads the repository
+# with the same gix the binary uses, so the build spawns no `git`.
+gix = { version = "0.87", default-features = false, features = ["sha1"] }
 
 # `cargo deb` reads this. It produces target/debian/*.deb, which the
 # release attaches to the GitHub release. Installing that file is
