@@ -898,7 +898,7 @@ from its documentation.
 ## Exit codes
 
 A gaff *failure* exits 0 or 1, never 2. Exit 2 is the code that blocks
-an agent session, and no fault of gaff's may block one. A broken config
+a Claude Code or Codex session, and no fault of gaff's may block one. A broken config
 prints a warning on stderr, writes a `degraded` marker in the state
 directory, and gaff continues without reminders. Run `gaff doctor` to see
 the degradation.

@@ -183,8 +183,8 @@ pub const GENERIC_EVENTS: &[&str] = &[
 /// It reads the event from `gaff_event` and the rest from gaff's own
 /// field names, so this is not a guess at any real host's payload. It
 /// does not self-register, because a host such as kersh calls `gaff
-/// hook` itself and needs no settings file. Like every host, it reads
-/// exit 2 as a refusal and the child's stderr as the reason.
+/// hook` itself and needs no settings file. Like Claude Code and Codex,
+/// it reads exit 2 as a refusal and the child's stderr as the reason.
 pub const GENERIC: Adapter = Adapter {
     name: "generic",
     event_key: "gaff_event",
