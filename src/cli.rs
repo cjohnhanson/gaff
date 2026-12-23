@@ -1384,8 +1384,7 @@ fn registered_events(path: &std::path::Path, hooks_key: &str) -> Vec<String> {
 /// Report whether guards are live.
 ///
 /// A guard stops working quietly. An unreadable user config, a typo,
-/// and a pattern that does not compile each disarm it, and nothing else
-/// reports that.
+/// and a pattern that does not compile each disarm it.
 fn doctor_guards(loaded: &Loaded) {
     let (Loaded::Ok(cfg) | Loaded::Degraded(cfg)) = loaded else {
         println!("guards:  NONE ACTIVE — the config did not load");
@@ -1395,10 +1394,31 @@ fn doctor_guards(loaded: &Loaded) {
     if cfg.guards.is_empty() {
         println!("guards:  none active");
         println!("         (a broken or unreadable user config disarms every guard)");
-        return;
+    } else {
+        doctor_guard_list("guards: ", &cfg.guards);
     }
-    println!("guards:  {} active", cfg.guards.len());
-    for g in &cfg.guards {
+    // A profile's guards run only while that profile is active.
+    for (name, profile) in &cfg.profiles {
+        if !profile.guards.is_empty() {
+            doctor_guard_list(
+                &format!("         under profile `{name}`:"),
+                &profile.guards,
+            );
+        }
+    }
+}
+
+/// Print one list of guards: the count under `label`, then each guard
+/// and what stops it from running.
+fn doctor_guard_list(label: &str, guards: &[crate::guard::Guard]) {
+    let bad = guards.iter().filter(|g| !g.problems().is_empty()).count();
+    let active = guards.len() - bad;
+    if bad == 0 {
+        println!("{label} {active} active");
+    } else {
+        println!("{label} {active} active, {bad} NOT active");
+    }
+    for g in guards {
         let problems = g.problems();
         let state = if problems.is_empty() { "ok " } else { "BAD" };
         println!("  {state} {} on {} ({})", g.name, g.tool, g.field);
@@ -2140,6 +2160,23 @@ fn guard_refusal(
     adapter: &crate::adapter::Adapter,
 ) -> Option<(String, String)> {
     let tool = envelope.tool_name.as_deref()?;
+    let mut tools = vec![tool];
+    tools.extend((adapter.tool_aliases)(&envelope.raw));
+    // A guard that names this tool and cannot work did not run. Name it
+    // and say why, once per call.
+    for guard in guards {
+        let problems = guard.cannot_check(&tools);
+        if problems.is_empty() {
+            continue;
+        }
+        for problem in problems {
+            eprintln!("gaff: {problem}");
+        }
+        eprintln!(
+            "gaff: the guard `{}` did not run on this {tool} call.",
+            guard.name
+        );
+    }
     // The adapter owns the mapping from a payload shape to a named
     // field. A guard names a normalized tool and a field, so reading
     // the payload here would tie every guard to one host's schema.
@@ -2181,10 +2218,10 @@ fn guard_refusal(
                     value(field)
                 }
             };
-            crate::guard::first_refusal(guards, tool, &one)
+            crate::guard::first_refusal(guards, &tools, &one)
         })?
     } else {
-        crate::guard::first_refusal(guards, tool, &value)?
+        crate::guard::first_refusal(guards, &tools, &value)?
     };
     let remedy = format!(
         "\n\nIf the user has approved this specific call, they can run `!gaff allow {}` to let it through once.",
@@ -2193,7 +2230,7 @@ fn guard_refusal(
     Some((
         hit.name.clone(),
         format!(
-            "gaff: refused by the guard `{}`.\n\n{}{remedy}",
+            "gaff: refused by the guard `{}` on this {tool} call.\n\n{}{remedy}",
             hit.name, hit.message
         ),
     ))

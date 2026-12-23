@@ -80,6 +80,12 @@ pub struct Adapter {
     /// that name to a payload key belongs to the adapter, because a
     /// host may nest its tool input anywhere.
     pub tool_field: fn(&Value, &str) -> Option<String>,
+    /// The other names a guard may use for this tool call.
+    ///
+    /// The envelope holds one name. A host may give one tool two names,
+    /// or run the same thing through two tools, and then a guard on
+    /// either name checks the call.
+    pub tool_aliases: fn(&Value) -> &'static [&'static str],
     /// The flush points this host can carry. A flush kind outside this
     /// set reaches gaff but has no context channel on this host, so gaff
     /// keeps the pending entries for the next flush point that does.
@@ -143,6 +149,7 @@ pub const CLAUDE_CODE: Adapter = Adapter {
     session_env: "CLAUDE_CODE_SESSION_ID",
     hook_events: CLAUDE_CODE_EVENTS,
     tool_field: claude_code_tool_field,
+    tool_aliases: claude_code_tool_aliases,
     flush_kinds: ALL_FLUSH_KINDS,
     hooks_key: "hooks",
     registered_command: |_, command| command.to_string(),
@@ -198,6 +205,7 @@ pub const GENERIC: Adapter = Adapter {
     session_env: "GAFF_SESSION_ID",
     hook_events: GENERIC_EVENTS,
     tool_field: claude_code_tool_field,
+    tool_aliases: |_| &[],
     flush_kinds: ALL_FLUSH_KINDS,
     // A generic host keeps its own registration. These fields only keep
     // the adapter total.
@@ -247,6 +255,7 @@ pub const CODEX: Adapter = Adapter {
     session_env: "CODEX_THREAD_ID",
     hook_events: CODEX_EVENTS,
     tool_field: codex_tool_field,
+    tool_aliases: |_| &[],
     flush_kinds: &[Kind::SessionStart, Kind::Prompt],
     hooks_key: "hooks",
     // A `SessionStart` payload has no `turn_id`, so the shape alone
@@ -349,6 +358,7 @@ pub const AGY: Adapter = Adapter {
     session_env: "ANTIGRAVITY_CONVERSATION_ID",
     hook_events: AGY_EVENTS,
     tool_field: agy_tool_field,
+    tool_aliases: |_| &[],
     flush_kinds: &[Kind::SessionStart, Kind::Prompt, Kind::ToolBatch],
     hooks_key: "gaff",
     registered_command: |event, command| format!("{command} --host agy --event {event}"),
@@ -504,8 +514,18 @@ fn generic_context_output(event: &str, context: &str) -> String {
 /// A field arrives as a string or as an argv array. Every element of an
 /// array must be a string. A dropped element makes a command line the
 /// host never sent, and a guard does not match that line.
+///
+/// `NotebookEdit` sends its path as `notebook_path`. A guard names it
+/// `file_path`, as for every other file tool.
+/// Source: `NotebookEditInput` in
+/// <https://code.claude.com/docs/en/agent-sdk/typescript>.
 fn claude_code_tool_field(raw: &Value, field: &str) -> Option<String> {
-    match raw.get("tool_input").and_then(|i| i.get(field))? {
+    let input = raw.get("tool_input")?;
+    let notebook_path = (field == "file_path"
+        && raw.get("tool_name").and_then(Value::as_str) == Some("NotebookEdit"))
+    .then(|| input.get("notebook_path"))
+    .flatten();
+    match notebook_path.or_else(|| input.get(field))? {
         Value::String(s) => Some(s.clone()),
         Value::Array(items) => {
             let parts: Option<Vec<&str>> = items.iter().map(Value::as_str).collect();
@@ -517,6 +537,32 @@ fn claude_code_tool_field(raw: &Value, field: &str) -> Option<String> {
             })
         }
         _ => None,
+    }
+}
+
+/// The other names Claude Code itself gives a tool call.
+///
+/// `Agent` is the current name of `Task`, and `TaskStop` is the current
+/// name of `KillShell` and `KillBash`. Claude Code accepts each earlier
+/// name in a hook matcher.
+/// Source: `LEGACY_TOOL_NAME_ALIASES` in
+/// <https://code.claude.com/docs/en/agent-sdk/typescript>.
+///
+/// `Monitor` runs a shell command, and a `Bash` hook matcher covers it
+/// in Claude Code. gaff registers no matcher, so it receives the call as
+/// `Monitor`. A `Monitor` call that opens a `WebSocket` has no `command`
+/// and runs no shell.
+/// Source: <https://code.claude.com/docs/en/hooks>, "Match Monitor
+/// commands".
+fn claude_code_tool_aliases(raw: &Value) -> &'static [&'static str] {
+    match raw.get("tool_name").and_then(Value::as_str) {
+        Some("Agent") => &["Task"],
+        Some("Task") => &["Agent"],
+        Some("TaskStop") => &["KillShell", "KillBash"],
+        Some("KillShell") => &["TaskStop", "KillBash"],
+        Some("KillBash") => &["TaskStop", "KillShell"],
+        Some("Monitor") if raw.pointer("/tool_input/command").is_some() => &["Bash"],
+        _ => &[],
     }
 }
 

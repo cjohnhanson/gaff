@@ -595,14 +595,33 @@ agy reads a JSON deny decision on stdout with exit 0.
 
 So the rule refines rather than breaks. A guard that matches refuses on
 purpose. Every other path still degrades, including a pattern that does
-not compile. A broken guard blocks nothing, and `gaff check` names it,
-because nothing else reports a guard that stopped working.
+not compile.
+
+A guard blocks nothing if its `matches`, `unless` or `tool` pattern
+does not compile. On a call to a tool the guard names, `gaff hook`
+writes the guard name and the reason to stderr. If the `tool` pattern
+does not compile, it writes this message on every tool call.
+`gaff check` reports the guard. `gaff doctor` counts it as not active,
+in the base guards or under its profile. Other guards still run.
 
 ### Across hosts
 
 A guard names a normalized tool and a field, not a host's payload
 shape. The adapter maps a host's event onto `pre_tool_call`, so the
 same guard works on any host with an adapter.
+
+Claude Code documents `Task` as an alias of `Agent`, and `KillShell`
+and `KillBash` as aliases of `TaskStop`. It applies its `Bash`
+permission rules to `Monitor` commands.
+
+| Guard | Field | Calls it checks |
+|-------|-------|-----------------|
+| `Task` or `Agent` | `prompt` | Both `Task` and `Agent` |
+| `TaskStop`, `KillShell` or `KillBash` | — | All three |
+| `Bash` | `command` | `Bash` and `Monitor` commands |
+| `Monitor` | `command` | Only `Monitor` |
+| `Bash` | — | No check for a `Monitor` WebSocket: it runs no command |
+| `NotebookEdit` | `file_path` | Reads the path from `notebook_path` |
 
 ## Hook agents
 

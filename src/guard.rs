@@ -20,7 +20,8 @@
 use regex::Regex;
 use serde::Deserialize;
 
-/// The fields each known tool actually sends.
+/// The fields a guard can match on each known tool, by the names a guard
+/// uses. An adapter maps a host's own key onto the name here.
 ///
 /// A guard matched against a field its tool never sends can never fire,
 /// and it reads like a working rule. This table gives every tool's
@@ -30,8 +31,9 @@ use serde::Deserialize;
 /// A tool with no matchable field is listed with an empty slice. A
 /// guard on it can still match every call, which is a legitimate way to
 /// refuse a tool outright.
-const TOOL_FIELDS: [(&str, &[&str]); 14] = [
+const TOOL_FIELDS: [(&str, &[&str]); 18] = [
     ("Bash", &["command"]),
+    ("Monitor", &["command"]),
     ("BashOutput", &[]),
     ("Read", &["file_path"]),
     ("Edit", &["file_path"]),
@@ -42,9 +44,12 @@ const TOOL_FIELDS: [(&str, &[&str]); 14] = [
     ("Grep", &["pattern", "path"]),
     ("WebFetch", &["url", "prompt"]),
     ("WebSearch", &["query"]),
+    ("Agent", &["prompt"]),
     ("Task", &["prompt"]),
     ("TodoWrite", &[]),
+    ("TaskStop", &[]),
     ("KillShell", &[]),
+    ("KillBash", &[]),
 ];
 
 /// The tool-input fields gaff knows how to match against.
@@ -517,6 +522,21 @@ impl Guard {
         Regex::new(&format!("^(?:{})$", self.tool)).is_ok_and(|re| re.is_match(tool))
     }
 
+    /// Why this guard cannot check a call to a tool with one of these
+    /// names. Empty for a guard that works, and for one on another tool.
+    ///
+    /// A tool pattern that does not compile names no tool, so that guard
+    /// is reported for every call.
+    #[must_use]
+    pub fn cannot_check(&self, tools: &[&str]) -> Vec<String> {
+        let names_it = tools.iter().any(|t| self.matches_tool(t));
+        if names_it || Regex::new(&format!("^(?:{})$", self.tool)).is_err() {
+            self.problems()
+        } else {
+            Vec::new()
+        }
+    }
+
     /// Problems that make the guard unusable.
     #[must_use]
     pub fn problems(&self) -> Vec<String> {
@@ -673,7 +693,8 @@ impl Guard {
     /// Whether this guard refuses the call.
     ///
     /// A pattern that does not compile never matches. A broken guard
-    /// must not block every call; `gaff check` reports it instead.
+    /// must not block every call. The hook, `gaff check` and `gaff
+    /// doctor` report it instead.
     #[must_use]
     pub fn refuses(&self, tool: &str, value: &str) -> bool {
         if !self.matches_tool(tool) {
@@ -789,10 +810,13 @@ pub fn without_heredocs(command: &str) -> String {
 }
 
 /// The first guard that refuses this call.
+///
+/// `tools` holds every name the call goes by. A guard on any one of them
+/// checks the call.
 #[must_use]
 pub fn first_refusal<'a>(
     guards: &'a [Guard],
-    tool: &str,
+    tools: &[&str],
     field_value: &dyn Fn(&str) -> Option<String>,
 ) -> Option<&'a Guard> {
     guards
@@ -802,15 +826,15 @@ pub fn first_refusal<'a>(
         // this tool has no business reading the payload, and looking
         // first meant every Bash guard reported a missing `command`
         // field on every Read call.
-        .filter(|g| g.matches_tool(tool))
+        .filter_map(|g| Some((g, *tools.iter().find(|t| g.matches_tool(t))?)))
         // A guard with no pattern refuses every call to its tool, and a
         // call that omits the field is still a call. Requiring the
         // field here would pass anything whose payload does not carry
         // it, and would make a tool that sends no matchable field
         // impossible to refuse at all.
-        .find(|g| {
+        .find(|(g, tool)| {
             field_value(&g.field).map_or_else(
-                || g.matches.is_none() && g.matches_tool(tool),
+                || g.matches.is_none(),
                 |v| {
                     // Every guard reads the command with data heredocs
                     // removed, so a commit message or a doc edit that
@@ -828,6 +852,7 @@ pub fn first_refusal<'a>(
                 },
             )
         })
+        .map(|(g, _)| g)
 }
 
 #[cfg(test)]
@@ -1122,7 +1147,7 @@ mod tests {
         };
         let guards = vec![broken, git_add_guard()];
         let value = |f: &str| (f == "command").then(|| "git add -A".to_string());
-        let hit = first_refusal(&guards, "Bash", &value).expect("the good guard refuses");
+        let hit = first_refusal(&guards, &["Bash"], &value).expect("the good guard refuses");
         assert_eq!(hit.name, "no-mass-stage");
     }
 
@@ -1138,9 +1163,9 @@ mod tests {
         };
         let value =
             |f: &str| (f == "file_path").then(|| "/Users/x/Projects/monorepo/src/a.py".to_string());
-        assert!(first_refusal(std::slice::from_ref(&g), "Edit", &value).is_some());
+        assert!(first_refusal(std::slice::from_ref(&g), &["Edit"], &value).is_some());
         let other = |f: &str| (f == "file_path").then(|| "/Users/x/other/a.py".to_string());
-        assert!(first_refusal(std::slice::from_ref(&g), "Edit", &other).is_none());
+        assert!(first_refusal(std::slice::from_ref(&g), &["Edit"], &other).is_none());
     }
 }
 
@@ -1166,6 +1191,31 @@ mod validation_tests {
         assert!(!g("NoSuchTool", "command", None).warnings().is_empty());
         assert!(!g("bash", "command", None).warnings().is_empty());
         assert!(g("Bash", "command", None).warnings().is_empty());
+    }
+
+    #[test]
+    fn check_knows_the_tools_an_adapter_gives_a_second_name() {
+        for (tool, field) in [
+            ("Agent", "prompt"),
+            ("Task", "prompt"),
+            ("Monitor", "command"),
+            ("NotebookEdit", "file_path"),
+        ] {
+            let guard = g(tool, field, None);
+            assert!(guard.problems().is_empty(), "{:?}", guard.problems());
+            assert!(guard.warnings().is_empty(), "{:?}", guard.warnings());
+        }
+        for tool in ["TaskStop", "KillShell", "KillBash"] {
+            let guard = Guard {
+                matches: None,
+                ..g(tool, "command", None)
+            };
+            assert!(guard.problems().is_empty(), "{:?}", guard.problems());
+            assert!(guard.warnings().is_empty(), "{:?}", guard.warnings());
+        }
+        // The field must still be one the tool sends.
+        assert!(!g("Agent", "command", None).problems().is_empty());
+        assert!(!g("Monitor", "file_path", None).problems().is_empty());
     }
 
     #[test]
@@ -1239,7 +1289,7 @@ mod inert_tests {
             );
             let none = |_: &str| None;
             assert!(
-                first_refusal(std::slice::from_ref(&guard), tool, &none).is_some(),
+                first_refusal(std::slice::from_ref(&guard), &[tool], &none).is_some(),
                 "{tool} must be refusable"
             );
         }
@@ -1249,9 +1299,9 @@ mod inert_tests {
     fn a_pattern_less_guard_refuses_a_call_that_omits_the_field() {
         let guard = g("Bash", "command", None, None);
         let absent = |_: &str| None;
-        assert!(first_refusal(std::slice::from_ref(&guard), "Bash", &absent).is_some());
+        assert!(first_refusal(std::slice::from_ref(&guard), &["Bash"], &absent).is_some());
         // And it still only names its own tool.
-        assert!(first_refusal(std::slice::from_ref(&guard), "Read", &absent).is_none());
+        assert!(first_refusal(std::slice::from_ref(&guard), &["Read"], &absent).is_none());
     }
 
     #[test]
@@ -1668,7 +1718,7 @@ mod heredoc_tests {
             message: "No.".into(),
         }];
         let value = |f: &str| (f == "command").then(|| cmd.to_string());
-        first_refusal(&guards, "Bash", &value).is_some()
+        first_refusal(&guards, &["Bash"], &value).is_some()
     }
 
     #[test]
@@ -1721,7 +1771,7 @@ mod heredoc_tests {
         };
         let cmd = "sh <<'EOF'\ngit add -A\nEOF";
         let value = |f: &str| (f == "command").then(|| cmd.to_string());
-        assert!(first_refusal(std::slice::from_ref(&g), "Bash", &value).is_some());
+        assert!(first_refusal(std::slice::from_ref(&g), &["Bash"], &value).is_some());
     }
 
     #[test]
@@ -1746,7 +1796,7 @@ mod heredoc_tests {
             // still be caught. The other two are data.
             let expect_refused = cmd.contains("python");
             assert_eq!(
-                first_refusal(std::slice::from_ref(&g), "Bash", &value).is_some(),
+                first_refusal(std::slice::from_ref(&g), &["Bash"], &value).is_some(),
                 expect_refused,
                 "{cmd:?}"
             );
