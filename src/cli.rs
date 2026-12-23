@@ -987,6 +987,10 @@ fn run_check(args: &[String]) -> ExitCode {
                 "the workflow `{}` differs from the config. Run `gaff init --github`.",
                 wf.name
             )),
+            crate::ghworkflow::Drift::Foreign => problems.push(format!(
+                "the file at `.github/workflows/{0}.yml` for workflow `{0}` was not written by gaff. Move or rename the file, or rename or remove the workflow in the config.",
+                wf.name
+            )),
         }
     }
     for orphan in crate::ghworkflow::orphans(&cwd, &cfg.github) {
@@ -1941,6 +1945,13 @@ fn check_github() -> ExitCode {
                 println!("DRIFTED {} (run `gaff init --github`)", wf.name);
                 drifted = true;
             }
+            crate::ghworkflow::Drift::Foreign => {
+                println!(
+                    "BLOCKED .github/workflows/{}.yml (not written by gaff; move the file)",
+                    wf.name
+                );
+                drifted = true;
+            }
         }
     }
     for orphan in crate::ghworkflow::orphans(&cwd, &cfg.github) {
@@ -2806,26 +2817,12 @@ fn ci_config(cwd: &std::path::Path) -> Result<config::Config, ExitCode> {
     }
 }
 
-/// The three phases: declarations valid, workflows undrifted, hooks run.
-fn ci_phases(cwd: &std::path::Path, cfg: &config::Config, hooks: &[String]) -> ExitCode {
-    // Phase 1: the declarations themselves.
-    let mut problems: Vec<String> = cfg
-        .git
-        .iter()
-        .flat_map(crate::githook::GitHook::problems)
-        .collect();
-    for wf in &cfg.github {
-        problems.extend(wf.problems(&cfg.git));
-    }
-    if !problems.is_empty() {
-        for p in &problems {
-            eprintln!("gaff: ci: {p}");
-        }
-        return ExitCode::FAILURE;
-    }
-    // Phase 2: no declared workflow may drift from its committed file.
-    // The required check proving the workflow matches the declaration
-    // is what makes an accidental hand-edit visible.
+/// Phase 2 of `gaff ci`: report each declared workflow that drifted
+/// from its committed file.
+///
+/// The required check proving the workflow matches the declaration
+/// is what makes an accidental hand-edit visible.
+fn ci_workflows_drifted(cwd: &std::path::Path, cfg: &config::Config) -> bool {
     let mut drifted = false;
     for wf in &cfg.github {
         match crate::ghworkflow::drift(wf, &cfg.git, cwd) {
@@ -2844,6 +2841,13 @@ fn ci_phases(cwd: &std::path::Path, cfg: &config::Config, hooks: &[String]) -> E
                 );
                 drifted = true;
             }
+            crate::ghworkflow::Drift::Foreign => {
+                eprintln!(
+                    "gaff: ci: the file at `.github/workflows/{0}.yml` for workflow `{0}` was not written by gaff. Move or rename the file, or rename or remove the workflow in the config.",
+                    wf.name
+                );
+                drifted = true;
+            }
         }
     }
     // A generated workflow that nothing declares keeps running in CI
@@ -2855,7 +2859,27 @@ fn ci_phases(cwd: &std::path::Path, cfg: &config::Config, hooks: &[String]) -> E
         );
         drifted = true;
     }
-    if drifted {
+    drifted
+}
+
+/// The three phases: declarations valid, workflows undrifted, hooks run.
+fn ci_phases(cwd: &std::path::Path, cfg: &config::Config, hooks: &[String]) -> ExitCode {
+    // Phase 1: the declarations themselves.
+    let mut problems: Vec<String> = cfg
+        .git
+        .iter()
+        .flat_map(crate::githook::GitHook::problems)
+        .collect();
+    for wf in &cfg.github {
+        problems.extend(wf.problems(&cfg.git));
+    }
+    if !problems.is_empty() {
+        for p in &problems {
+            eprintln!("gaff: ci: {p}");
+        }
+        return ExitCode::FAILURE;
+    }
+    if ci_workflows_drifted(cwd, cfg) {
         return ExitCode::FAILURE;
     }
     // Phase 3: the hooks, fail closed.
