@@ -1,0 +1,9 @@
+signoff[review-code] PASS f9141b1 round-2 code PASS on dcf91b9 carries: git diff dcf91b9 f9141b1 changes only the usage string, one doc comment, docs and the man page; refuse_tool_call still prints the serde_json deny decision with exit 0 on agy and exit 2 with stderr elsewhere; CI verify and gate cargo test green
+
+signoff[review-tests] PASS f9141b1 round-2 tests PASS on dcf91b9 carries: delta is text only; cli_reference_matches_help passes on the new usage text in CI verify; gate run 51229709306 cargo test green and missouri 29 passed including hosted asserting exit 0 and .decision == "deny" on agy
+
+signoff[review-docs] PASS f9141b1 swept src comments and usage string, docs/*.md, man page, README, CONTRIBUTING, skills/gaff and gaff-development skills, missouri doc fields for exit 2/non-zero/agy; help, CLI reference and man now state the agy deny decision on exit 0 as refuse_tool_call does; minor: configuration.md:900 and gaff.1:373 omit the generic host; gaff-development SKILL.md:13, cli.rs and error.rs module docs, how-it-works.md:49 still call exit 2 the blocking code
+
+signoff[review-deps] PASS f9141b1 not applicable: git diff origin/main...f9141b1 changes no manifest or lockfile; Cargo.toml and Cargo.lock untouched
+
+signoff[review-usability] PASS f9141b1 round-2 usability PASS on dcf91b9 carries: delta is text only; gaff --help now tells an agy user that a refusal is a deny decision on stdout with exit 0 and that a fault exits 0, matching the behavior
