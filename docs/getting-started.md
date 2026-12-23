@@ -1,20 +1,65 @@
 <!-- metadata
 title: "Getting started with gaff"
-description: "Install gaff, wire the hooks, and watch a section fire"
+description: "Install gaff and deliver a project instruction to a session"
 type: tutorial
 -->
 
-# Getting started
+# Getting started with gaff
 
-gaff keeps context alive in a long coding-agent session. Context injected
-at session start decays as the conversation grows, and moves into the
-low-attention middle of the model's context window. gaff counts what
-causes that decay, the tool calls and the prompts, and re-injects the
-text you named on a cadence.
+Add one project instruction to a new coding-agent session.
+You need macOS or Linux, Git, and Claude Code as the host, the program running the agent.
 
-## Install the hooks
+## Installation
 
-Run this from the repo root:
+Install gaff with [uv](https://docs.astral.sh/uv/getting-started/installation/):
+
+```sh
+uv tool install gaffr
+```
+
+Check the installed version:
+
+```console
+$ gaff --version
+...
+
+```
+
+## Add a project instruction
+
+Create and enter a new, empty directory, then initialize its Git repository:
+
+```console
+$ git init -q -b main
+```
+
+Create `.gaff/gaff.yml` and its parent directory:
+
+```yaml
+sections:
+  - name: conventions
+    file: sections/conventions.md
+```
+
+A section is a file of instructions that gaff adds to the session.
+Create `.gaff/sections/conventions.md`:
+
+```markdown
+Stage files by name. Run the tests before every commit.
+```
+
+Check the file and declaration:
+
+```console
+$ gaff check
+config ok: 0 reminder(s), 1 section(s), 0 guard(s), cap 4096 bytes
+
+```
+
+## Register the hooks
+
+A hook calls gaff when the host reports an event.
+Register the hooks in this directory:
 
 ```console
 $ gaff init
@@ -22,92 +67,48 @@ gaff hooks registered in .claude/settings.local.json
 
 ```
 
-The command registers `gaff hook` for seven events in
-`.claude/settings.local.json`, a local file that git ignores. The events
-are SessionStart, UserPromptSubmit, PreToolUse, PostToolUse,
-PostToolUseFailure, PostToolBatch, and Stop. Run `gaff init --uninstall`
-to remove exactly those entries.
+Registration keeps other settings and hooks in the host's file.
+Git does not ignore this file automatically. Add this line to `.git/info/exclude`:
 
-## Declare what to keep alive
-
-Create `.gaff/gaff.yml`:
-
-```yaml
-sections:
-  - name: conventions
-    file: sections/conventions.md
-    refresh:
-      tool_calls: 25
-
-reminders:
-  - name: scratch
-    every:
-      tool_calls: 20
-    text: "Update your working notes before they go stale."
+```text
+/.claude/settings.local.json
 ```
 
-A section is a file under `.gaff/`. Create
-`.gaff/sections/conventions.md` with the text the agent must keep in
-view:
+## Start a session
 
-```markdown
+Start Claude Code in the same directory:
+
+```sh
+claude
+```
+
+The host runs the hook in the background and adds this section to the agent's context:
+
+```text
+[gaff:conventions]
 Stage files by name. Run the tests before every commit.
 ```
 
-gaff injects the whole section file at session start, and again when
-its refresh cadence crosses. A reminder is one line of text on a
-cadence. Everything a hook reads from `.gaff/gaff.yml` is data; a
-`git:` or `github:` entry names a command, and that runs only after you
-run `gaff init --git` or `gaff init --github` yourself.
+The hook's output does not appear in your terminal.
+Ask the agent to quote the instruction tagged `gaff:conventions` from its session context.
+Compare its answer with the text above.
 
-## Schedule a one-shot from inside a session
+## Check the section
 
-An agent, or you, can schedule a reminder for later in the session.
-Inside a session, the host sets the session id. From a terminal, pass
-it with `--session`:
+Ask the agent to run this command in the project directory:
 
 ```console
-$ gaff remind "check whether the CI run finished" --after 10 --session demo
+$ gaff log
+...
 
 ```
 
-Ten counted tool calls later, the reminder appears at the next safe
-injection point, under the prefix `[gaff:remind]`. It fires once, and it
-re-arms after a context compaction, because the compaction erases what
-the reminder already delivered.
+The host supplies the session id to the agent's terminal.
+A session-start record for this section reads:
 
-## Inspect
-
-`gaff status` prints the counters, the pending entries, and the
-one-shots. `gaff check` validates the config, `gaff doctor` shows what
-is live in this clone, and `gaff prime` prints what gaff is, for an
-agent's context:
-
-```console
-$ gaff status --session demo
-{"oneshots":[{"at":10,"fired":false,"id":"r1"}],"pending":[],"prompts":0,"tool_calls":0}
-
-$ gaff check
-config ok: 1 reminder(s), 1 section(s), 0 guard(s), cap 4096 bytes
-
-$ gaff doctor
-config:  ok (1 reminder(s), 1 section(s))
-state:   [..]/.local/state/gaff/[..]
-hooks:   registered (local (7)), all 7 events
-guards:  none active
-         (a broken or unreadable user config disarms every guard)
-handlers: none declared
-
-$ gaff prime
-# gaff
-a context-lifecycle handler for coding agents
-From the host's hooks, gaff runs guards on tool calls, injects sections and reminders at session start and on a cadence, and can hold the stop until a reminder clears. Each injected entry opens with a tag, gaff:<name> in square brackets. A refused tool call names its guard. Repo config is .gaff/gaff.yml; user config is $HOME/.config/gaff/gaff.yml.
-Commands:
-  gaff doctor
-  gaff status
-  gaff remind <text> (--after <n> | --at stop) [--id <id>]
-  gaff remind --clear --id <id>
-  gaff check
-More: gaff --help; gaff docs
-
+```text
+EVENT                  BYTES  ENTRIES
+session_start             74  conventions
 ```
+
+To repeat the instruction during work, [configure a cadence](how-to-refresh-context.md).

@@ -1,4 +1,0 @@
-```console
-$ git init -q
-```
-

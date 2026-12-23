@@ -1,25 +1,22 @@
 # gaff
 
-A configurable hook handler for coding agent sessions.
+A hook runner that adds project instructions to coding-agent sessions and refuses selected tool calls and stops.
 
 gaff is one of the [eng.rip](https://eng.rip/) tools.
 
 ## Highlights
 
-- [Refuses tool calls](https://gaff.eng.rip/guides/enforce-tool-rules/) before they run.
-- [Project instructions](https://gaff.eng.rip/guides/refresh-project-context/) delivered at session start and restored after compaction.
-- [Git hooks](https://gaff.eng.rip/guides/integration/git/) with checks that block commits or pushes when they fail.
-- [Runs the same checks in CI](https://gaff.eng.rip/guides/run-gates-in-ci/) from a single declaration shared with Git hooks.
-- [Requires review sign-offs](https://gaff.eng.rip/guides/require-reviews/) before pushes and on pull requests, for every review named by the repository.
-- [Host adapters](https://gaff.eng.rip/guides/integration/claude-code/) for Claude Code, the Codex CLI, the Antigravity CLI, and [generic hook hosts](https://gaff.eng.rip/guides/integration/generic-hosts/).
+- [Guards](https://gaff.eng.rip/configuration/#guards) refuse tool calls that match a pattern.
+- [Sections](https://gaff.eng.rip/configuration/#sections) deliver project text at session start, after the host shortens conversation history, and at configured intervals.
+- [Holds and command checks](https://gaff.eng.rip/configuration/#refusing-a-stop) keep an agent working before it stops.
+- [Git hooks](https://gaff.eng.rip/configuration/#git-hooks) block commits and pushes when checks fail.
+- [CI workflows](https://gaff.eng.rip/configuration/#github-workflows) run checks from the same declaration.
+- [Review checks](https://gaff.eng.rip/configuration/#reviews) require recorded sign-offs before a push.
+- [Host adapters](https://gaff.eng.rip/configuration/#host-adapters-and-the-event-vocabulary) connect gaff to the program running an agent.
 
 ## Installation
 
-Supports macOS and Linux.
-
-The package is `gaff` on Cargo and `gaffr` on PyPI and npm, and every method installs the `gaff` command.
-
-Install with one of:
+gaff supports macOS and Linux. Install with one of:
 
 ```sh
 brew install cjohnhanson/tap/gaff
@@ -28,36 +25,16 @@ uv tool install gaffr
 npm install -g gaffr
 ```
 
-Prebuilt binaries are on the [GitHub releases page](https://github.com/cjohnhanson/gaff/releases); see the [installation guide](https://gaff.eng.rip/getting-started/installation/) for every method.
+Each package installs the `gaff` command.
+Prebuilt binaries and Debian packages are on the [releases page](https://github.com/cjohnhanson/gaff/releases).
 
-| Package manager | Package | Command |
-| --- | --- | --- |
-| [Nix](https://nixos.org) | [github:cjohnhanson/gaff](https://github.com/cjohnhanson/gaff) | `nix profile install github:cjohnhanson/gaff` |
-
-On Debian or Ubuntu, download the `.deb` from the [releases
-page](https://github.com/cjohnhanson/gaff/releases) and install it:
-
-```sh
-wget https://github.com/cjohnhanson/gaff/releases/download/v0.1.4/gaff_0.1.4-1_amd64.deb
-sudo dpkg -i gaff_0.1.4-1_amd64.deb
-```
-
-To run it once without installing anything:
-
-```sh
-uvx gaffr doctor
-npx gaffr doctor
-nix run github:cjohnhanson/gaff -- doctor
-```
+| Package manager | Command |
+| --- | --- |
+| [Nix](https://nixos.org/) | `nix profile install github:cjohnhanson/gaff` |
 
 ### Building
 
-gaff is written in Rust, so you need a [Rust
-installation](https://www.rust-lang.org/) to compile it. gaff compiles
-with Rust 1.88 or newer. A C compiler is needed as well, which
-`aws-lc-sys` uses for its cryptography.
-
-To build gaff:
+The source build needs Rust 1.88 or newer and a C compiler.
 
 ```sh
 git clone https://github.com/cjohnhanson/gaff
@@ -66,52 +43,56 @@ cargo build --release
 ./target/release/gaff --version
 ```
 
+Copy `target/release/gaff` into a directory on `PATH`.
+
 ## Example
 
-Declare project instructions, Git hooks, and required review skills in the repository's `.gaff/gaff.yml`:
+A section is a file of project instructions.
+Create `.gaff/gaff.yml`, or add this entry to its existing `sections` list:
 
 ```yaml
 sections:
   - name: conventions
     file: sections/conventions.md
-
-git:
-  - name: test
-    on: [pre-commit]
-    command: ["cargo", "test"]
-
-reviews:
-  - review-code
 ```
 
-The section `.gaff/sections/conventions.md` contains the project instructions:
+Create `.gaff/sections/conventions.md`:
 
 ```markdown
 Stage files by name. Run the tests before every commit.
 ```
 
-Register the hooks, check the configuration, and list the required reviews with `gaff reviews`:
+Register the Claude Code hooks and check the configuration:
 
 ```console
 $ gaff init
 gaff hooks registered in .claude/settings.local.json
 
-$ gaff init --git
-installed: pre-commit
-
 $ gaff check
 config ok: 0 reminder(s), 1 section(s), 0 guard(s), cap 4096 bytes
 
-$ gaff reviews
-review-code
-
 ```
+
+Git does not ignore `.claude/settings.local.json` automatically.
+Follow the [tutorial](https://gaff.eng.rip/getting-started/) to check the section in a session.
 
 ## Documentation
 
-Read the guides at [gaff.eng.rip](https://gaff.eng.rip/). Run `gaff docs` to list the bundled topics, or `gaff docs <topic>` to print one.
+Start with the [tutorial](https://gaff.eng.rip/getting-started/) or look up fields in the [configuration reference](https://gaff.eng.rip/configuration/).
+Read [how gaff works](https://gaff.eng.rip/how-it-works/) for counting and delivery.
 
-For guides that combine tools, see [eng.rip guides](https://eng.rip/#guides).
+Codex, Antigravity, and custom runners require a version later than 0.1.4.
+
+List the bundled pages, then read one:
+
+```console
+$ gaff docs
+...
+
+$ gaff docs getting-started
+...
+
+```
 
 ## Contributing
 

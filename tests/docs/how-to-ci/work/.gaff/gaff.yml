@@ -1,0 +1,10 @@
+git:
+  - name: conflict-markers
+    on: [pre-commit, pre-push]
+    command: [sh, -c, 'git grep --cached -nE "^(<<<<<<<|>>>>>>>) "; test $? -eq 1']
+github:
+  - name: gate
+    on: [pull_request]
+    steps:
+      - name: gaff
+        uses: cjohnhanson/gaff@main

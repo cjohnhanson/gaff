@@ -1,0 +1,8 @@
+sections:
+  - name: work-checks
+    file: sections/work-checks.md
+    refresh: {tool_calls: 2}
+reminders:
+  - name: notes
+    every: {tool_calls: 2}
+    text: Update the notes.

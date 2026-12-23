@@ -68,17 +68,17 @@ Show the counters, the pending entries, and the one-shots.
 selects the session.
 .It Cm init Oo Fl -host Ar name Oc Op Fl -uninstall
 Register the agent hooks in the host's settings file.
-Four hosts are implemented:
+Three hosts support registration:
 .Ic claude-code
 .Pq Pa .claude/settings.local.json ,
 .Ic codex
 .Pq Pa .codex/hooks.json ,
-.Ic agy
-.Pq Pa .agents/hooks.json ,
 and
-.Ic generic ,
-which registers nothing;
+.Ic agy
+.Pq Pa .agents/hooks.json ;
 Claude Code is the default.
+The generic adapter requires a caller to supply events and refuses
+initialization through this command.
 .It Cm init Fl -git Op Fl -uninstall
 Write one script in
 .Pa .git/hooks
@@ -131,8 +131,8 @@ Show, list, or set the active profile.
 .Fl -session
 follows the subcommand, so showing a session's profile is
 .Cm profile show Fl -session Ar id .
-A profile is a named overlay: it selects which reminders and sections
-are active and may override their cadences.
+A profile is a named bundle of entries. A bundle entry replaces a base
+entry of the same kind and name, including its cadence.
 The resolution path is the environment
 .Ev GAFF_PROFILE ,
 then the session state, then
@@ -292,7 +292,7 @@ to the caller.
 The state root.
 A relative path joins the working directory.
 Without it, the root falls back to a user-scoped path.
-The root is never inside the repo.
+An override can place the root inside the repo.
 .It Ev GAFF_PROFILE
 The active profile.
 It outranks the session state and
@@ -311,7 +311,7 @@ Without it, gaff selects the adapter from the payload shape.
 .Bl -tag -width "~/.config/gaff/handlers.yml"
 .It Pa .gaff/gaff.yml
 The repo config: reminders, sections, profiles, and cadences.
-It never holds a command.
+Its git and github entries can declare commands.
 .It Pa ~/.config/gaff/gaff.yml
 The same keys, for every repo.
 A repo entry under a name the user declared is refused with a warning,
@@ -324,7 +324,8 @@ Both files contribute names to
 and neither drops a name from the other.
 .It Pa ~/.config/gaff/handlers.yml
 The handlers.
-Only this file may declare a command.
+This file declares handler commands; gaff.yml also declares git,
+github, and user-scoped hook-agent commands.
 .It Pa ~/.config/gaff/trusted
 The directories that may run handlers.
 .El

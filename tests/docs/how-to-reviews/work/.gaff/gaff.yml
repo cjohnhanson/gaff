@@ -1,0 +1,18 @@
+reviews:
+  - review-code
+git:
+  - name: reviews
+    on: [pre-push]
+    command: [sh, -c, gaff reviews check]
+github:
+  - name: reviews
+    on: [pull_request]
+    steps:
+      - name: fetch review notes
+        command: [git, fetch, origin, '+refs/notes/*:refs/notes/*']
+      - name: install gaff
+        uses: cjohnhanson/gaff@main
+        with:
+          run: 'false'
+      - name: run pre-push checks
+        command: [gaff, ci, --hook, pre-push]

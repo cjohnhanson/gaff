@@ -1,0 +1,4 @@
+git:
+  - name: conflict-markers
+    on: [pre-commit, pre-push]
+    command: [sh, -c, 'git grep --cached -nE "^(<<<<<<<|>>>>>>>) "; test $? -eq 1']

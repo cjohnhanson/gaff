@@ -1,0 +1,9 @@
+handlers:
+  - name: branch
+    events: [session_start, prompt]
+    every: {prompts: 2}
+    command: [/usr/bin/git, status, --short, --branch]
+    timeout_ms: 300
+    max_bytes: 1024
+    when:
+      cwd_prefix: /absolute/path/to/project
