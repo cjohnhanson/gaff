@@ -1,0 +1,5 @@
+signoff[review-docs] PASS 699dec3 Compared removed configuration text with replacement pages, checked claims against source, verified links and anchors, and matched generated help exactly.
+signoff[review-usability] PASS 699dec3 Exercised cold startup, error recovery, host registration, generic events, handler cadence, and guard and hold refusals in isolated repositories.
+signoff[review-tests] PASS 699dec3 Mapped examples and fixtures to harness assertions and assessed the supplied 18/18 result and failing old-PATH regression.
+signoff[review-code] PASS 699dec3 Inspected neighboring code, wrapper quoting and PATH precedence, fixture setup, and shell failure propagation.
+signoff[review-deps] PASS 699dec3 Confirmed unchanged dependencies, inspected 353 cached licence declarations and installation prerequisites, but could not run a current advisory audit.
