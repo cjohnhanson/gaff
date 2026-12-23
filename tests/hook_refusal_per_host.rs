@@ -17,17 +17,22 @@ struct Hook {
 }
 
 fn fixture(name: &str) -> std::path::PathBuf {
+    fixture_with(
+        name,
+        &format!(
+            "guards:\n  - name: test-guard\n    tool: Bash\n    matches: 'rm -rf'\n    message: {MESSAGE}\n"
+        ),
+    )
+}
+
+fn fixture_with(name: &str, config: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "hook-refusal-per-host-{}-{name}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join(".config/gaff")).expect("the fixture directory is made");
-    std::fs::write(
-        dir.join(".config/gaff/gaff.yml"),
-        format!("guards:\n  - name: test-guard\n    tool: Bash\n    matches: 'rm -rf'\n    message: {MESSAGE}\n"),
-    )
-    .expect("the user config is written");
+    std::fs::write(dir.join(".config/gaff/gaff.yml"), config).expect("the user config is written");
     dir
 }
 
@@ -143,6 +148,29 @@ fn agy_hears_a_refusal_as_a_deny_decision_on_stdout_with_exit_0() {
         "the reason reaches the agent: {}",
         out.stdout
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A profile's guard runs on its own path, after the base guards, and
+/// reaches agy in the same form.
+#[test]
+fn agy_hears_a_profile_guard_refusal_as_a_deny_decision() {
+    let dir = fixture_with(
+        "agy-profile",
+        &format!(
+            "profiles:\n  strict:\n    guards:\n      - name: profile-guard\n        tool: Bash\n        matches: 'rm -rf'\n        message: {MESSAGE}\ndefault_profile: strict\n"
+        ),
+    );
+    let out = hook(&dir, "agy", Some("PreToolUse"), &agy(&dir, "rm -rf x"));
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    assert!(
+        out.stderr.contains("profile-guard"),
+        "the profile's guard refused it: {}",
+        out.stderr
+    );
+    let decision: serde_json::Value =
+        serde_json::from_str(out.stdout.trim()).expect("stdout is one JSON decision");
+    assert_eq!(decision["decision"], "deny", "stdout: {}", out.stdout);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

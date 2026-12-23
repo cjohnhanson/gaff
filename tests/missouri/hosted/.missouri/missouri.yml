@@ -3,9 +3,9 @@ doc: |
   names its host on the command line. agy sends no event name, so its
   registration passes `--event`. Codex gets Claude Code's context JSON
   and no flush at `Stop`. agy gets injected steps, reads its first model
-  call as a prompt, and a gaff fault on agy exits 0, because agy refuses
-  a tool call on any non-zero code. The payloads are the shapes real
-  sessions sent.
+  call as a prompt. A guard refusal on agy is a deny decision on stdout
+  with exit 0, and a gaff fault on agy exits 0 with no output. The
+  payloads are the shapes real sessions sent.
 transitions:
   - name: "codex and agy register, flush, and refuse in their own shapes"
     command: |
@@ -84,8 +84,9 @@ transitions:
       printf '{"conversationId":"s-a1","stepIdx":2,"error":"","toolCall":{"name":"run_command","args":{"CommandLine":"ls"}},"workspacePaths":["%s"]}' "$PWD" | gaff hook --host agy --event PostToolUse > /dev/null
       OUT=$(printf '{"conversationId":"s-a1","invocationNum":1,"initialNumSteps":4,"workspacePaths":["%s"]}' "$PWD" | gaff hook --host agy --event PreInvocation)
       case "$OUT" in *"CADENCE TEXT"*) ;; *) echo "FAIL: agy tool batch flush: $OUT"; exit 1 ;; esac
-      printf '{"conversationId":"s-a1","stepIdx":3,"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf x"}},"workspacePaths":["%s"]}' "$PWD" | gaff hook --host agy --event PreToolUse > /dev/null 2>&1
-      [ "$?" = "2" ] || { echo "FAIL: the agy guard must refuse"; exit 1; }
+      OUT=$(printf '{"conversationId":"s-a1","stepIdx":3,"toolCall":{"name":"run_command","args":{"CommandLine":"rm -rf x"}},"workspacePaths":["%s"]}' "$PWD" | gaff hook --host agy --event PreToolUse 2>/dev/null)
+      [ "$?" = "0" ] || { echo "FAIL: an agy refusal exits 0"; exit 1; }
+      [ "$(printf '%s' "$OUT" | jq -r '.decision')" = "deny" ] || { echo "FAIL: the agy guard must print a deny decision: $OUT"; exit 1; }
       # agy runs a workspace hook inside `.agents/`. gaff moves to the
       # workspace path from the payload, so the repo's sections arrive.
       cp .gaff/gaff.yml "$HOME/repo-gaff.yml"

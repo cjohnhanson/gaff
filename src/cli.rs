@@ -5,7 +5,8 @@
 //! config typo, an unwritable state directory, and a bad flag each
 //! exit 1.
 //!
-//! A refusal is not a failure. A guard refuses a tool call with 2, a
+//! A refusal is not a failure. A guard refuses a tool call with 2 (on
+//! agy, a deny decision with 0), a
 //! hold or a blocking handler refuses a stop with 2, and `gaff run`
 //! returns 2 for an agent that refuses. `githook` returns the failing
 //! command's own code, because a git hook exists to block a commit.
@@ -214,7 +215,7 @@ fn session_from(flag: Option<&str>) -> Option<String> {
 ///
 /// Unreadable stdin, unparseable stdin, and a bad argument exit with the
 /// host's failure code: 1, which most hosts read as a non-blocking
-/// error, or 0 on a host that refuses a tool call on any non-zero code. Every later failure degrades to a silent passthrough
+/// error, or 0 on a host that may refuse a tool call on a non-zero code. Every later failure degrades to a silent passthrough
 /// at exit 0.
 ///
 /// `--host` names the adapter, ahead of `GAFF_HOST` and the payload
@@ -2049,7 +2050,7 @@ fn run_githook(args: &[String]) -> ExitCode {
 
 /// Refuse a pre-tool call against the active bundle's own guards.
 ///
-/// Returns exit 2 on a refusal the human did not allow once. The base
+/// Returns the host's refusal on a call the human did not allow once. The base
 /// guards ran earlier; this composes on top and removes none of them.
 fn bundle_guard_refusal(
     envelope: &crate::event::Envelope,

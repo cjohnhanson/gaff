@@ -586,14 +586,14 @@ In Claude Code, type it as `!gaff allow no-mass-stage`. The `!` prefix
 runs the command in the harness's own shell, which keeps the call out
 of the hook.
 
-### A guard exits 2 on purpose
+### A guard refuses on purpose
 
 A gaff failure exits 0 or 1, because no gaff fault may block a session.
 A guard is not a failure. It is the operator saying "not this call".
 Claude Code, Codex and the generic host read exit 2 as a refusal.
 agy reads a JSON deny decision on stdout with exit 0.
 
-So the rule refines rather than breaks. A guard that matches exits 2 on
+So the rule refines rather than breaks. A guard that matches refuses on
 purpose. Every other path still degrades, including a pattern that does
 not compile. A broken guard blocks nothing, and `gaff check` names it,
 because nothing else reports a guard that stopped working.
@@ -903,7 +903,8 @@ prints a warning on stderr, writes a `degraded` marker in the state
 directory, and gaff continues without reminders. Run `gaff doctor` to see
 the degradation.
 
-A refusal is not a failure, and a refusal exits 2 on purpose. A guard
+A refusal is not a failure, and a refusal exits 2 on purpose, except
+on agy. A guard
 refuses a tool call, which is the operator saying "not this call". On
 agy, the refusal is a deny decision on stdout with exit 0, as described
 under hosts above. A stop hook refuses a stop,

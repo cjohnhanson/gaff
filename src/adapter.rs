@@ -96,9 +96,9 @@ pub struct Adapter {
     /// One registration entry for an event, in this host's shape.
     pub hook_entry: fn(event: &str, command: &str) -> Value,
     /// The exit code for a gaff fault on the hook path. A host that
-    /// reads exit 1 as non-blocking gets 1. A host that refuses a tool
-    /// call on any non-zero code gets 0, because a gaff fault must never
-    /// block a session.
+    /// reads exit 1 as non-blocking gets 1. A host that may refuse a
+    /// tool call on a non-zero code gets 0, because a gaff fault must
+    /// never block a session.
     pub failure_code: u8,
     /// The stdout that refuses a tool call on a host that reads a
     /// refusal as a JSON decision on exit 0. `None` for a host that

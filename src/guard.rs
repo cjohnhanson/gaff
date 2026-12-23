@@ -1,15 +1,16 @@
 //! Guards: refuse a tool call that matches a declared pattern.
 //!
-//! # A guard exits 2 on purpose
+//! # A guard refuses on purpose
 //!
 //! A gaff failure exits 0 or 1, because no gaff fault may block a
 //! session. A guard is not a failure. It is the operator saying "not
-//! this call", and the harness's only way to hear that is exit 2 on
-//! `PreToolUse`. A hold, a blocking handler, and `gaff run` refuse the
+//! this call". Most hosts hear that as exit 2 on `PreToolUse`; a host
+//! with a `deny_output`, such as agy, hears its deny decision on stdout
+//! with exit 0. A hold, a blocking handler, and `gaff run` refuse the
 //! same way, from their own events.
 //!
-//! So the rule refines rather than breaks. A guard that matches exits
-//! 2 on purpose. Everything else, including a bad pattern, an
+//! So the rule refines rather than breaks. A guard that matches refuses
+//! on purpose. Everything else, including a bad pattern, an
 //! unreadable config, and an unknown tool, still degrades to 0.
 //!
 //! A guard replaces a hand-written shell hook. A declared pattern is
