@@ -2082,13 +2082,13 @@ fn bundle_guard_refusal(
 /// gets its decision on stdout and exit 0; every other host gets exit 2.
 fn refuse_tool_call(adapter: &crate::adapter::Adapter, refusal: &str) -> ExitCode {
     eprintln!("{refusal}");
-    match adapter.deny_output {
-        Some(deny) => {
+    adapter.deny_output.map_or_else(
+        || ExitCode::from(2),
+        |deny| {
             println!("{}", deny(refusal));
             ExitCode::SUCCESS
-        }
-        None => ExitCode::from(2),
-    }
+        },
+    )
 }
 
 /// The name and the message of the first guard that refuses this call.
