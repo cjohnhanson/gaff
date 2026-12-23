@@ -358,8 +358,7 @@ fn run_hook_inner(args: &[String], named: Option<&str>, code: u8) -> ExitCode {
                 "gaff: the guard `{guard}` would have refused this call. Allowed once by the user."
             );
         } else {
-            eprintln!("{refusal}");
-            return ExitCode::from(2);
+            return refuse_tool_call(adapter, &refusal);
         }
     }
 
@@ -2074,8 +2073,22 @@ fn bundle_guard_refusal(
         );
         return None;
     }
+    Some(refuse_tool_call(adapter, &refusal))
+}
+
+/// Refuse a tool call in the form the host obeys.
+///
+/// The reason always goes to stderr. A host with a `deny_output` also
+/// gets its decision on stdout and exit 0; every other host gets exit 2.
+fn refuse_tool_call(adapter: &crate::adapter::Adapter, refusal: &str) -> ExitCode {
     eprintln!("{refusal}");
-    Some(ExitCode::from(2))
+    match adapter.deny_output {
+        Some(deny) => {
+            println!("{}", deny(refusal));
+            ExitCode::SUCCESS
+        }
+        None => ExitCode::from(2),
+    }
 }
 
 /// The name and the message of the first guard that refuses this call.
@@ -2248,7 +2261,7 @@ mod tests {
         }
     }
 
-    /// A host that refuses a tool call on any non-zero exit declares
+    /// A host that may refuse a tool call on a non-zero exit declares
     /// failure code 0, and a gaff fault on its hook path exits 0,
     /// whatever the fault and wherever `--host` sits.
     #[test]
