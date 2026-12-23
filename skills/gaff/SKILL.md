@@ -62,8 +62,8 @@ configuration` for the full reference.
 
 ## Profiles
 
-A profile is a named overlay that selects which entries are active and
-may override their cadences.
+A profile is a named bundle of entries. A bundle entry replaces a base
+entry of the same kind and name, including its cadence.
 
     gaff profile list                  # the profiles, and who may set each
     gaff profile show                  # the active profile

@@ -1,0 +1,5 @@
+GIT_AUTHOR_NAME=maintainer
+GIT_AUTHOR_EMAIL=maintainer@example.com
+GIT_COMMITTER_NAME=maintainer
+GIT_COMMITTER_EMAIL=maintainer@example.com
+TMPDIR=/tmp

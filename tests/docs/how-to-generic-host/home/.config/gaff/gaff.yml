@@ -1,0 +1,6 @@
+guards:
+  - name: runner-no-force-push
+    tool: Shell
+    matches: 'git\s+push\b.*\s(--force|-f)\b'
+    unless: '--force-with-lease'
+    message: Use --force-with-lease.

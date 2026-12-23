@@ -1,11 +1,3 @@
 sections:
   - name: conventions
     file: sections/conventions.md
-
-git:
-  - name: test
-    on: [pre-commit]
-    command: ["cargo", "test"]
-
-reviews:
-  - review-code

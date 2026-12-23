@@ -182,22 +182,30 @@ fn page_env(fixtures: &Path) -> Vec<String> {
 /// the page's `HOME` and XDG directories, `PATH`, a fixed terminal, and
 /// the page's `env` fixture. trycmd runs it with the page's working
 /// directory.
+///
+/// The built binaries come first on `PATH`. A shell line or a Git hook
+/// on a page starts `gaff` by name, and an installed gaff must not
+/// answer for the one under test.
 fn write_wrapper(bin: &Path, name: &str, target: &Path, extra: &[String]) -> PathBuf {
     let wrapper = bin.join(name);
-    // The wrapper quotes the path in single quotes.
-    assert!(
-        !target.to_string_lossy().contains('\''),
-        "cannot wrap a path holding a single quote: {}",
-        target.display()
-    );
+    let built = Path::new(BIN).parent().unwrap();
+    // The wrapper quotes both paths in single quotes.
+    for path in [target, built] {
+        assert!(
+            !path.to_string_lossy().contains('\''),
+            "cannot wrap a path holding a single quote: {}",
+            path.display()
+        );
+    }
     std::fs::write(
         &wrapper,
         format!(
             "#!/bin/sh\n\
              exec env -i HOME=\"$HOME\" XDG_CONFIG_HOME=\"$XDG_CONFIG_HOME\" \
              XDG_STATE_HOME=\"$XDG_STATE_HOME\" XDG_DATA_HOME=\"$XDG_DATA_HOME\" \
-             PATH=\"$PATH\" NO_COLOR=1 TERM=dumb COLUMNS={COLUMNS} GIT_CONFIG_NOSYSTEM=1 \
+             PATH='{}':\"$PATH\" NO_COLOR=1 TERM=dumb COLUMNS={COLUMNS} GIT_CONFIG_NOSYSTEM=1 \
              {} '{}' \"$@\"\n",
+            built.display(),
             extra.join(" "),
             target.display()
         ),
@@ -585,6 +593,17 @@ fn a_page_running_an_unknown_command_fails() {
     let err = std::panic::catch_unwind(|| run_page(&scratch, &page)).unwrap_err();
     let message = err.downcast_ref::<String>().cloned().unwrap_or_default();
     assert!(message.contains("not on PATH"), "{message}");
+}
+
+/// `cargo test` does not put the built binary on `PATH`, so without the
+/// wrapper's own entry this finds an installed gaff or none.
+#[test]
+fn a_shell_line_on_a_page_starts_the_built_gaff() {
+    let (_guard, scratch) = scratch();
+    let page = scratch.join("nested.md");
+    let text = format!("```console\n$ sh -c 'command -v gaff'\n{BIN}\n\n```\n");
+    std::fs::write(&page, text).unwrap();
+    run_page(&scratch, &page);
 }
 
 /// The body of every top-level ```` ```yaml ```` fence on a page.

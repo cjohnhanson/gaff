@@ -1,0 +1,1 @@
+Stage files by name.

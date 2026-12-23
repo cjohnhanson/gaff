@@ -1,0 +1,7 @@
+handlers:
+  - name: clean-tree
+    events: [stop]
+    blocks: true
+    command: [/bin/sh, -c, 's=$(git status --porcelain) && test -z "$s" || { echo "Check Git errors and uncommitted work. Commit your own changes. Discard nothing. Leave other changes for their owner."; exit 1; }']
+    when:
+      cwd_prefix: /absolute/path/to/project
