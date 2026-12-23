@@ -1,0 +1,26 @@
+# Advisories that `cargo audit` reports as warnings and that do not
+# apply to this crate. scripts/prepublish.sh runs the audit with
+# `--deny warnings`, so each entry here needs a reason. A new advisory
+# ID against the same crate still fails the audit.
+[advisories]
+ignore = [
+    # heapless 0.8 comes in through gix -> gix-hash -> faster-hex.
+    # faster-hex uses only heapless::String and heapless::Vec. Each
+    # advisory names other APIs: sorted_linked_list, spsc, index_map,
+    # deque, and arc_pool.
+    "RUSTSEC-2026-0574",
+    "RUSTSEC-2026-0575",
+    "RUSTSEC-2026-0576",
+    "RUSTSEC-2026-0577",
+    "RUSTSEC-2026-0578",
+    "RUSTSEC-2026-0579",
+    "RUSTSEC-2026-0580",
+    "RUSTSEC-2026-0581",
+    "RUSTSEC-2026-0582",
+    # humantime is unmaintained. Only trycmd, a dev-dependency, uses
+    # it, so no shipped binary contains it.
+    "RUSTSEC-2026-0542",
+    # unsafe-libyaml is unmaintained, with no known vulnerability. It
+    # comes in through serde_yaml_ng, which parses gaff's own config.
+    "RUSTSEC-2024-0449",
+]
