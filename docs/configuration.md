@@ -586,13 +586,14 @@ In Claude Code, type it as `!gaff allow no-mass-stage`. The `!` prefix
 runs the command in the harness's own shell, which keeps the call out
 of the hook.
 
-### A guard exits 2 on purpose
+### A guard refuses on purpose
 
 A gaff failure exits 0 or 1, because no gaff fault may block a session.
-A guard is not a failure. It is the operator saying "not this call", and
-exit 2 is the only way the harness hears that.
+A guard is not a failure. It is the operator saying "not this call".
+Claude Code, Codex and the generic host read exit 2 as a refusal.
+agy reads a JSON deny decision on stdout with exit 0.
 
-So the rule refines rather than breaks. A guard that matches exits 2 on
+So the rule refines rather than breaks. A guard that matches refuses on
 purpose. Every other path still degrades, including a pattern that does
 not compile. A broken guard blocks nothing, and `gaff check` names it,
 because nothing else reports a guard that stopped working.
@@ -861,10 +862,12 @@ not run. agy requires JSON with `decision: continue` to refuse a stop.
 gaff does not send that response and does not register agy's `Stop`
 event.
 
-Refusal behavior depends on the host. Claude Code and Codex read exit
-2 as a refusal and forward the reason to the model. agy refuses a tool
-call on any non-zero exit. gaff therefore exits 0 on its own faults on
-agy. On the other hosts, a gaff fault exits 1. A guard refusal exits 2.
+On Claude Code, Codex and the generic host, a guard refusal exits 2
+with the reason on stderr. A gaff fault exits 1 on these hosts. On agy,
+a guard refusal exits 0 and writes a JSON object to stdout with
+`decision` set to `deny` and `reason` set to the guard's refusal text.
+The refusal text also goes to stderr. A gaff fault on agy exits 0
+with no output, so the tool call continues.
 
 The `generic` host speaks gaff's normalized vocabulary. It reads the
 event from `gaff_event` and the rest from gaff's own field names.
@@ -895,14 +898,16 @@ from its documentation.
 ## Exit codes
 
 A gaff *failure* exits 0 or 1, never 2. Exit 2 is the code that blocks
-an agent session, and no fault of gaff's may block one. A broken config
+a Claude Code or Codex session, and no fault of gaff's may block one. A broken config
 prints a warning on stderr, writes a `degraded` marker in the state
 directory, and gaff continues without reminders. Run `gaff doctor` to see
 the degradation.
 
-A refusal is not a failure, and a refusal exits 2 on purpose. A guard
-refuses a tool call, which is the operator saying "not this call", and
-exit 2 is the only way the harness hears it. A stop hook refuses a stop,
+A refusal is not a failure, and a refusal exits 2 on purpose, except
+on agy. A guard
+refuses a tool call, which is the operator saying "not this call". On
+agy, the refusal is a deny decision on stdout with exit 0, as described
+under hosts above. A stop hook refuses a stop,
 because the work is not done. `gaff run` reports the refusal of an agent
 it dispatched.
 

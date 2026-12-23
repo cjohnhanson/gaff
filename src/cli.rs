@@ -5,7 +5,8 @@
 //! config typo, an unwritable state directory, and a bad flag each
 //! exit 1.
 //!
-//! A refusal is not a failure. A guard refuses a tool call with 2, a
+//! A refusal is not a failure. A guard refuses a tool call with 2 (on
+//! agy, a deny decision with 0), a
 //! hold or a blocking handler refuses a stop with 2, and `gaff run`
 //! returns 2 for an agent that refuses. `githook` returns the failing
 //! command's own code, because a git hook exists to block a commit.
@@ -144,10 +145,10 @@ Options:
   -h, --help       Print this help
   -V, --version    Print the version
 
-A hook exits 0 or 1, so a gaff fault never blocks a session. On a host
-that refuses a tool call on any non-zero code, a fault exits 0. A guard
-refuses a tool call with 2, a hold refuses a stop with 2, run refuses
-with 2, and githook returns the failing command's own code.";
+A hook exits 0 or 1, so a gaff fault never blocks a session. On agy, a
+fault exits 0. A guard refuses a tool call with 2, and on agy with a
+deny decision on stdout and exit 0. A hold refuses a stop with 2, run
+refuses with 2, and githook returns the failing command's own code.";
 
 /// Every command `run` dispatches. The usage test and the prime test
 /// both walk it, so a command that dispatches but is undocumented, or
@@ -214,7 +215,7 @@ fn session_from(flag: Option<&str>) -> Option<String> {
 ///
 /// Unreadable stdin, unparseable stdin, and a bad argument exit with the
 /// host's failure code: 1, which most hosts read as a non-blocking
-/// error, or 0 on a host that refuses a tool call on any non-zero code. Every later failure degrades to a silent passthrough
+/// error, or 0 on a host that may refuse a tool call on a non-zero code. Every later failure degrades to a silent passthrough
 /// at exit 0.
 ///
 /// `--host` names the adapter, ahead of `GAFF_HOST` and the payload
@@ -358,8 +359,7 @@ fn run_hook_inner(args: &[String], named: Option<&str>, code: u8) -> ExitCode {
                 "gaff: the guard `{guard}` would have refused this call. Allowed once by the user."
             );
         } else {
-            eprintln!("{refusal}");
-            return ExitCode::from(2);
+            return refuse_tool_call(adapter, &refusal);
         }
     }
 
@@ -2077,7 +2077,7 @@ fn run_githook(args: &[String]) -> ExitCode {
 
 /// Refuse a pre-tool call against the active bundle's own guards.
 ///
-/// Returns exit 2 on a refusal the human did not allow once. The base
+/// Returns the host's refusal on a call the human did not allow once. The base
 /// guards ran earlier; this composes on top and removes none of them.
 fn bundle_guard_refusal(
     envelope: &crate::event::Envelope,
@@ -2101,8 +2101,22 @@ fn bundle_guard_refusal(
         );
         return None;
     }
+    Some(refuse_tool_call(adapter, &refusal))
+}
+
+/// Refuse a tool call in the form the host obeys.
+///
+/// The reason always goes to stderr. A host with a `deny_output` also
+/// gets its decision on stdout and exit 0; every other host gets exit 2.
+fn refuse_tool_call(adapter: &crate::adapter::Adapter, refusal: &str) -> ExitCode {
     eprintln!("{refusal}");
-    Some(ExitCode::from(2))
+    adapter.deny_output.map_or_else(
+        || ExitCode::from(2),
+        |deny| {
+            println!("{}", deny(refusal));
+            ExitCode::SUCCESS
+        },
+    )
 }
 
 /// The name and the message of the first guard that refuses this call.
@@ -2275,7 +2289,7 @@ mod tests {
         }
     }
 
-    /// A host that refuses a tool call on any non-zero exit declares
+    /// A host that may refuse a tool call on a non-zero exit declares
     /// failure code 0, and a gaff fault on its hook path exits 0,
     /// whatever the fault and wherever `--host` sits.
     #[test]

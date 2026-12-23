@@ -7,9 +7,10 @@
 //! registration.
 //!
 //! A host reads injected context in its own shape, so `context_output`
-//! renders it here. A refusal has no shape. Every host reads exit 2 as a
-//! refusal and the child's stderr as the reason, and a host that blocks
-//! on another code, or drops the child's stderr, breaks that contract.
+//! renders it here. A refusal is exit 2 with the reason on stderr,
+//! except on a host that sets `deny_output`: there gaff prints that
+//! host's deny decision and exits 0. agy is that host, because its
+//! documented hooks ignore a non-zero exit.
 //!
 //! Four adapters ship. Claude Code is the host a person installs
 //! against. Codex sends Claude Code's payload shape, has no batch event,
@@ -20,7 +21,7 @@
 //! itself. It reads only gaff's field names, so it is not a guess at a
 //! real host's payload.
 //!
-//! A host that refuses a tool call on any non-zero exit sets
+//! A host that may refuse a tool call on a non-zero exit sets
 //! `failure_code` to 0, so a gaff fault still never blocks there.
 //! gaff does not guess a payload shape. A guessed schema fails at run
 //! time, inside a live session.
@@ -95,10 +96,14 @@ pub struct Adapter {
     /// One registration entry for an event, in this host's shape.
     pub hook_entry: fn(event: &str, command: &str) -> Value,
     /// The exit code for a gaff fault on the hook path. A host that
-    /// reads exit 1 as non-blocking gets 1. A host that refuses a tool
-    /// call on any non-zero code gets 0, because a gaff fault must never
-    /// block a session.
+    /// reads exit 1 as non-blocking gets 1. A host that may refuse a
+    /// tool call on a non-zero code gets 0, because a gaff fault must
+    /// never block a session.
     pub failure_code: u8,
+    /// The stdout that refuses a tool call on a host that reads a
+    /// refusal as a JSON decision on exit 0. `None` for a host that
+    /// reads exit 2 with the reason on stderr.
+    pub deny_output: Option<fn(reason: &str) -> String>,
     /// A line `gaff init` prints after it registers the hooks, for a
     /// step the host needs before the hooks run. Empty for none.
     pub install_note: &'static str,
@@ -143,6 +148,7 @@ pub const CLAUDE_CODE: Adapter = Adapter {
     registered_command: |_, command| command.to_string(),
     hook_entry: matcher_group_entry,
     failure_code: 1,
+    deny_output: None,
     install_note: "",
     cwd_from_payload: false,
 };
@@ -177,8 +183,8 @@ pub const GENERIC_EVENTS: &[&str] = &[
 /// It reads the event from `gaff_event` and the rest from gaff's own
 /// field names, so this is not a guess at any real host's payload. It
 /// does not self-register, because a host such as kersh calls `gaff
-/// hook` itself and needs no settings file. Like every host, it reads
-/// exit 2 as a refusal and the child's stderr as the reason.
+/// hook` itself and needs no settings file. Like Claude Code and Codex,
+/// it reads exit 2 as a refusal and the child's stderr as the reason.
 pub const GENERIC: Adapter = Adapter {
     name: "generic",
     event_key: "gaff_event",
@@ -199,6 +205,7 @@ pub const GENERIC: Adapter = Adapter {
     registered_command: |_, command| command.to_string(),
     hook_entry: matcher_group_entry,
     failure_code: 1,
+    deny_output: None,
     install_note: "",
     cwd_from_payload: false,
 };
@@ -247,6 +254,7 @@ pub const CODEX: Adapter = Adapter {
     registered_command: |_, command| format!("{command} --host codex"),
     hook_entry: codex_hook_entry,
     failure_code: 1,
+    deny_output: None,
     install_note: "Codex runs a project hook only after you trust it. Open codex in this repo and approve the gaff hooks in /hooks.",
     // Codex runs a hook in the session's working directory.
     cwd_from_payload: false,
@@ -345,8 +353,13 @@ pub const AGY: Adapter = Adapter {
     hooks_key: "gaff",
     registered_command: |event, command| format!("{command} --host agy --event {event}"),
     hook_entry: agy_hook_entry,
-    // agy refuses a tool call on any non-zero exit from `PreToolUse`.
+    // agy's docs say a hook that exits non-zero fails open, and agy
+    // 1.5.21 blocks the call on it. Exit 0 with no output lets the call
+    // through on both, so a gaff fault exits 0.
     failure_code: 0,
+    // A refusal is exit 0 with `{"decision": "deny"}` on stdout, the one
+    // form agy's docs and a real 1.5.21 run both read as a block.
+    deny_output: Some(agy_deny_output),
     install_note: "",
     // A real run showed a workspace hook's working directory is
     // `.agents`, so the repo's `.gaff/` is found from the workspace path.
@@ -361,6 +374,14 @@ fn agy_hook_entry(event: &str, command: &str) -> Value {
         "PreToolUse" | "PostToolUse" => serde_json::json!({"matcher": "*", "hooks": [handler]}),
         _ => handler,
     }
+}
+
+/// agy blocks a tool call on exit 0 with a `deny` decision, and shows
+/// the reason to the agent.
+/// Source: <https://antigravity.google/docs/hooks>, "Timeouts and
+/// failure behavior".
+fn agy_deny_output(reason: &str) -> String {
+    serde_json::json!({"decision": "deny", "reason": reason}).to_string()
 }
 
 /// agy reads injected context as steps added to the trajectory. A
@@ -1290,6 +1311,18 @@ mod host_payload_tests {
             json!({"type": "command", "command": "c"})
         );
         assert_eq!(AGY.hooks_key, "gaff");
-        assert_eq!(AGY.failure_code, 0, "any non-zero exit refuses on agy");
+        assert_eq!(AGY.failure_code, 0, "a gaff fault never blocks agy");
+        let deny = AGY.deny_output.expect("agy refuses with a decision");
+        assert_eq!(
+            serde_json::from_str::<Value>(&deny("no")).unwrap(),
+            json!({"decision": "deny", "reason": "no"})
+        );
+        for other in [&CLAUDE_CODE, &CODEX, &GENERIC] {
+            assert!(
+                other.deny_output.is_none(),
+                "{} refuses with exit 2",
+                other.name
+            );
+        }
     }
 }
