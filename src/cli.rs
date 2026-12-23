@@ -638,8 +638,16 @@ fn run_remind(args: &[String]) -> ExitCode {
         );
     };
 
+    // An explicit --id replaces the hold or reminder of that id. A
+    // default id is never one in use: holds take the first free of
+    // `hold`, `hold-2`, …, and one-shots the first free `r<n>` from
+    // the pending count plus one. So a reminder without an id never
+    // replaces another.
     if at_stop {
-        let id = id.unwrap_or_else(|| "hold".to_string());
+        let id = id.unwrap_or_else(|| {
+            let taken: Vec<String> = store.holds(&session).into_iter().map(|h| h.id).collect();
+            first_unused(&taken, "hold".to_string(), |n| format!("hold-{n}"))
+        });
         return match store.write_hold(&session, &id, &text, times) {
             Ok(()) => {
                 match times {
@@ -661,12 +669,31 @@ fn run_remind(args: &[String]) -> ExitCode {
     };
 
     let counts = store.counts(&session);
-    let id = id.unwrap_or_else(|| format!("r{}", store.oneshots(&session).len() + 1));
+    let id = id.unwrap_or_else(|| {
+        let taken: Vec<String> = store.oneshots(&session).into_iter().map(|o| o.id).collect();
+        let start = taken.len() + 1;
+        first_unused(&taken, format!("r{start}"), |n| {
+            format!("r{}", start + n - 1)
+        })
+    });
     let at = counts.tool_calls + after;
     match store.write_oneshot(&session, &id, after, at, &text) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(&format!("cannot write the reminder: {e}")),
     }
+}
+
+/// The first of `first`, `next(2)`, `next(3)`, … that `taken` does not
+/// hold.
+fn first_unused(taken: &[String], first: String, next: impl Fn(usize) -> String) -> String {
+    if !taken.contains(&first) {
+        return first;
+    }
+    // `taken` holds n ids, so one of the n + 1 candidates is unused.
+    (2..=taken.len() + 2)
+        .map(next)
+        .find(|candidate| !taken.contains(candidate))
+        .expect("n ids cannot fill n + 1 candidates")
 }
 
 /// `gaff status [--session <sid>]` — print the session counters as JSON.
