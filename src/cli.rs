@@ -1394,20 +1394,31 @@ fn doctor_guards(loaded: &Loaded) {
     if cfg.guards.is_empty() {
         println!("guards:  none active");
         println!("         (a broken or unreadable user config disarms every guard)");
-        return;
-    }
-    let bad = cfg
-        .guards
-        .iter()
-        .filter(|g| !g.problems().is_empty())
-        .count();
-    let active = cfg.guards.len() - bad;
-    if bad == 0 {
-        println!("guards:  {active} active");
     } else {
-        println!("guards:  {active} active, {bad} NOT active");
+        doctor_guard_list("guards: ", &cfg.guards);
     }
-    for g in &cfg.guards {
+    // A profile's guards run only while that profile is active.
+    for (name, profile) in &cfg.profiles {
+        if !profile.guards.is_empty() {
+            doctor_guard_list(
+                &format!("         under profile `{name}`:"),
+                &profile.guards,
+            );
+        }
+    }
+}
+
+/// Print one list of guards: the count under `label`, then each guard
+/// and what stops it from running.
+fn doctor_guard_list(label: &str, guards: &[crate::guard::Guard]) {
+    let bad = guards.iter().filter(|g| !g.problems().is_empty()).count();
+    let active = guards.len() - bad;
+    if bad == 0 {
+        println!("{label} {active} active");
+    } else {
+        println!("{label} {active} active, {bad} NOT active");
+    }
+    for g in guards {
         let problems = g.problems();
         let state = if problems.is_empty() { "ok " } else { "BAD" };
         println!("  {state} {} on {} ({})", g.name, g.tool, g.field);
@@ -2219,7 +2230,7 @@ fn guard_refusal(
     Some((
         hit.name.clone(),
         format!(
-            "gaff: refused by the guard `{}`.\n\n{}{remedy}",
+            "gaff: refused by the guard `{}` on this {tool} call.\n\n{}{remedy}",
             hit.name, hit.message
         ),
     ))

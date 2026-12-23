@@ -540,21 +540,27 @@ fn claude_code_tool_field(raw: &Value, field: &str) -> Option<String> {
     }
 }
 
-/// The second name Claude Code itself gives a tool call.
+/// The other names Claude Code itself gives a tool call.
 ///
-/// `Agent` is the current name of `Task`, and Claude Code accepts both.
-/// Source: <https://code.claude.com/docs/en/sub-agents>.
+/// `Agent` is the current name of `Task`, and `TaskStop` is the current
+/// name of `KillShell` and `KillBash`. Claude Code accepts each earlier
+/// name in a hook matcher.
+/// Source: `LEGACY_TOOL_NAME_ALIASES` in
+/// <https://code.claude.com/docs/en/agent-sdk/typescript>.
 ///
-/// `Monitor` runs a shell command, and Claude Code applies `Bash`
-/// permission rules and `Bash` hook matchers to it. gaff registers no
-/// matcher, so it receives the call as `Monitor`. A `Monitor` call that
-/// opens a `WebSocket` has no `command` and runs no shell.
+/// `Monitor` runs a shell command, and a `Bash` hook matcher covers it
+/// in Claude Code. gaff registers no matcher, so it receives the call as
+/// `Monitor`. A `Monitor` call that opens a `WebSocket` has no `command`
+/// and runs no shell.
 /// Source: <https://code.claude.com/docs/en/hooks>, "Match Monitor
 /// commands".
 fn claude_code_tool_aliases(raw: &Value) -> &'static [&'static str] {
     match raw.get("tool_name").and_then(Value::as_str) {
         Some("Agent") => &["Task"],
         Some("Task") => &["Agent"],
+        Some("TaskStop") => &["KillShell", "KillBash"],
+        Some("KillShell") => &["TaskStop", "KillBash"],
+        Some("KillBash") => &["TaskStop", "KillShell"],
         Some("Monitor") if raw.pointer("/tool_input/command").is_some() => &["Bash"],
         _ => &[],
     }

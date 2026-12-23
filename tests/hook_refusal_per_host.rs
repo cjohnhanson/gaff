@@ -223,7 +223,60 @@ fn a_path_guard_reads_the_path_of_a_notebook_edit() {
         "the guard ran, so nothing is reported: {}",
         passed.stderr
     );
+    // The mapping belongs to `NotebookEdit`. Another tool's path is its
+    // `file_path`.
+    let write = claude_tool(
+        "Write",
+        &serde_json::json!({"file_path": "/work/a", "notebook_path": "/private/a"}),
+    );
+    let passed = hook(&dir, "claude-code", None, &write);
+    assert_eq!(passed.code, 0, "stderr: {}", passed.stderr);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The notebook's path answers for `file_path` only. A guard on another
+/// field does not read it.
+#[test]
+fn a_command_guard_does_not_read_the_path_of_a_notebook_edit() {
+    let dir = fixture_with(
+        "notebook-command",
+        &format!(
+            "guards:\n  - name: no-ssh\n    tool: '.*'\n    matches: ssh\n    message: {MESSAGE}\n"
+        ),
+    );
+    let edit = claude_tool(
+        "NotebookEdit",
+        &serde_json::json!({"notebook_path": "/work/ssh.ipynb", "new_source": "x"}),
+    );
+    let out = hook(&dir, "claude-code", None, &edit);
+    assert_eq!(out.code, 0, "stderr: {}", out.stderr);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Claude Code renamed `KillShell` and `KillBash` to `TaskStop` and
+/// accepts all three in a hook matcher.
+#[test]
+fn a_guard_on_any_name_of_task_stop_checks_a_call_under_every_name() {
+    let names = ["TaskStop", "KillShell", "KillBash"];
+    for guarded in names {
+        let dir = fixture_with(
+            &format!("task-stop-{guarded}"),
+            &format!("guards:\n  - name: no-stop\n    tool: {guarded}\n    message: {MESSAGE}\n"),
+        );
+        for sent in names {
+            let call = claude_tool(sent, &serde_json::json!({"task_id": "t1"}));
+            let out = hook(&dir, "claude-code", None, &call);
+            assert_eq!(
+                out.code, 2,
+                "guard on {guarded}, call to {sent}: {}",
+                out.stderr
+            );
+        }
+        let other = claude_tool("TaskCreate", &serde_json::json!({"subject": "x"}));
+        let out = hook(&dir, "claude-code", None, &other);
+        assert_eq!(out.code, 0, "guard on {guarded}: {}", out.stderr);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// Claude Code renamed the `Task` tool to `Agent` and keeps `Task` as an
@@ -270,6 +323,13 @@ fn a_bash_guard_checks_a_monitor_command_and_not_a_monitor_socket() {
             &claude_tool("Monitor", &serde_json::json!({"command": "rm -rf x"})),
         );
         assert_eq!(refused.code, 2, "guard on {guarded}: {}", refused.stderr);
+        assert!(
+            refused
+                .stderr
+                .contains("refused by the guard `test-guard` on this Monitor call."),
+            "the refusal names the tool the agent called: {}",
+            refused.stderr
+        );
         let passed = hook(
             &dir,
             "claude-code",
@@ -348,12 +408,9 @@ fn a_good_guard_beside_a_broken_one_still_refuses() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn doctor_counts_only_the_guards_that_run_as_active() {
-    let dir = fixture_with(
-        "doctor",
-        "guards:\n  - name: good\n    tool: Bash\n    matches: x\n    message: no\n  - name: broken\n    tool: Bash\n    matches: '(x'\n    message: no\n",
-    );
+/// What `gaff doctor` prints under this user config.
+fn doctor(name: &str, config: &str) -> String {
+    let dir = fixture_with(name, config);
     let out = Command::new(env!("CARGO_BIN_EXE_gaff"))
         .arg("doctor")
         .current_dir(&dir)
@@ -361,10 +418,51 @@ fn doctor_counts_only_the_guards_that_run_as_active() {
         .env("GAFF_STATE_DIR", dir.join("state"))
         .output()
         .expect("gaff doctor runs");
-    let text = String::from_utf8_lossy(&out.stdout);
+    let _ = std::fs::remove_dir_all(&dir);
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+const GOOD: &str = "- {name: good, tool: Bash, matches: x, message: no}";
+const BROKEN: &str = "- {name: broken, tool: Bash, matches: '(x', message: no}";
+
+#[test]
+fn doctor_counts_only_the_guards_that_run_as_active() {
+    let text = doctor("doctor", &format!("guards:\n  {GOOD}\n  {BROKEN}\n"));
     assert!(
-        text.contains("guards:  1 active, 1 NOT active"),
+        text.contains("guards:  1 active, 1 NOT active\n"),
         "doctor: {text}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
+    let text = doctor("doctor-good", &format!("guards:\n  {GOOD}\n"));
+    assert!(text.contains("guards:  1 active\n"), "doctor: {text}");
+}
+
+/// A profile's guards run only under that profile, so doctor lists them
+/// apart from the base guards and names a broken one.
+#[test]
+fn doctor_lists_the_guards_of_each_profile() {
+    let profiles =
+        format!("profiles:\n  strict:\n    guards:\n      {GOOD}\n      {BROKEN}\n  plain: {{}}\n");
+    for (name, base, head) in [
+        ("doctor-profile", "guards: []\n", "guards:  none active\n"),
+        (
+            "doctor-profile-base",
+            "guards:\n  - {name: base, tool: Read, message: no}\n",
+            "guards:  1 active\n",
+        ),
+    ] {
+        let text = doctor(name, &format!("{base}{profiles}"));
+        assert!(text.contains(head), "doctor: {text}");
+        for line in [
+            "         under profile `strict`: 1 active, 1 NOT active\n",
+            "  ok  good on Bash (command)\n",
+            "  BAD broken on Bash (command)\n",
+            "guard `broken`: the matches pattern is invalid",
+        ] {
+            assert!(text.contains(line), "doctor lacks `{line}`: {text}");
+        }
+        assert!(
+            !text.contains("`plain`"),
+            "a profile without guards adds no line: {text}"
+        );
+    }
 }

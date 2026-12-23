@@ -31,7 +31,7 @@ use serde::Deserialize;
 /// A tool with no matchable field is listed with an empty slice. A
 /// guard on it can still match every call, which is a legitimate way to
 /// refuse a tool outright.
-const TOOL_FIELDS: [(&str, &[&str]); 16] = [
+const TOOL_FIELDS: [(&str, &[&str]); 18] = [
     ("Bash", &["command"]),
     ("Monitor", &["command"]),
     ("BashOutput", &[]),
@@ -47,7 +47,9 @@ const TOOL_FIELDS: [(&str, &[&str]); 16] = [
     ("Agent", &["prompt"]),
     ("Task", &["prompt"]),
     ("TodoWrite", &[]),
+    ("TaskStop", &[]),
     ("KillShell", &[]),
+    ("KillBash", &[]),
 ];
 
 /// The tool-input fields gaff knows how to match against.
@@ -1200,6 +1202,14 @@ mod validation_tests {
             ("NotebookEdit", "file_path"),
         ] {
             let guard = g(tool, field, None);
+            assert!(guard.problems().is_empty(), "{:?}", guard.problems());
+            assert!(guard.warnings().is_empty(), "{:?}", guard.warnings());
+        }
+        for tool in ["TaskStop", "KillShell", "KillBash"] {
+            let guard = Guard {
+                matches: None,
+                ..g(tool, "command", None)
+            };
             assert!(guard.problems().is_empty(), "{:?}", guard.problems());
             assert!(guard.warnings().is_empty(), "{:?}", guard.warnings());
         }
